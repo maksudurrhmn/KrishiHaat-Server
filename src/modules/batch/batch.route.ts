@@ -1,0 +1,52 @@
+import { Router } from "express";
+import {
+  verifyToken,
+  verifyOperator,
+  verifyVerifiedOperator,
+  verifyAdmin,
+} from "../../middleware/auth.middleware.js";
+
+import {
+  createBatchController,
+  getAllOpenBatchesController,
+  getAllBatchesAdminController,
+  getOperatorBatchesController,
+  getBatchByIdController,
+  updateBatchController,
+  deleteBatchController,
+} from "./batch.controller.js";
+
+const router = Router();
+
+// Admin: Get all batches
+router.get(
+  "/admin/all",
+  verifyToken,
+  verifyAdmin,
+  getAllBatchesAdminController,
+);
+
+// Operator: Get own batches
+router.get(
+  "/operator/my",
+  verifyToken,
+  verifyOperator,
+  getOperatorBatchesController,
+);
+
+// Public: Get all open batches
+router.get("/", getAllOpenBatchesController);
+
+// Operator: Create batch (verified operators only)
+router.post("/", verifyToken, verifyVerifiedOperator, createBatchController);
+
+// Operator: Update own batch
+router.patch("/:id", verifyToken, verifyOperator, updateBatchController);
+
+// Operator: Delete own batch
+router.delete("/:id", verifyToken, verifyOperator, deleteBatchController);
+
+// Public: Get batch details
+router.get("/:id", getBatchByIdController);
+
+export default router;

@@ -8,6 +8,8 @@ import { env } from "./config/env.js";
 import { connectDatabase } from "./config/database.js";
 import { createAuth } from "./config/auth.js";
 import cropRoutes from "./modules/crop/crop.route.js";
+import batchRoutes from "./modules/batch/batch.route.js";
+import userRoutes from "./modules/user/user.route.js";
 
 const app = express();
 
@@ -30,6 +32,10 @@ const startServer = async (): Promise<void> => {
     app.use(express.json());
 
     app.use("/api/crops", cropRoutes);
+
+    app.use("/api/batches", batchRoutes);
+
+    app.use("/api/users", userRoutes);
 
     app.get("/", (_req, res) => {
       res.status(200).json({
