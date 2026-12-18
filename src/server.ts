@@ -7,6 +7,7 @@ import { toNodeHandler } from "better-auth/node";
 import { env } from "./config/env.js";
 import { connectDatabase } from "./config/database.js";
 import { createAuth } from "./config/auth.js";
+import cropRoutes from "./modules/crop/crop.route.js";
 
 const app = express();
 
@@ -27,6 +28,8 @@ const startServer = async (): Promise<void> => {
     app.all("/api/auth/*splat", toNodeHandler(auth));
 
     app.use(express.json());
+
+    app.use("/api/crops", cropRoutes);
 
     app.get("/", (_req, res) => {
       res.status(200).json({
