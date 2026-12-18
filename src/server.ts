@@ -1,36 +1,55 @@
+import "dotenv/config";
+
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import { toNodeHandler } from "better-auth/node";
 
-dotenv.config();
+import { env } from "./config/env.js";
+import { connectDatabase } from "./config/database.js";
+import { createAuth } from "./config/auth.js";
 
 const app = express();
-const PORT = process.env.PORT || 5000;
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:3000",
+    origin: env.CLIENT_URL,
     credentials: true,
   }),
 );
 
-app.use(express.json());
+const startServer = async (): Promise<void> => {
+  try {
+    await connectDatabase();
 
-app.get("/", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "Welcome to KrishiHaat API",
-  });
-});
+    const auth = createAuth();
 
-app.get("/api/health", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "KrishiHaat server is healthy",
-    timestamp: new Date().toISOString(),
-  });
-});
+    // Better Auth must run before express.json().
+    app.all("/api/auth/*splat", toNodeHandler(auth));
 
-app.listen(PORT, () => {
-  console.log(`KrishiHaat server running on port ${PORT}`);
-});
+    app.use(express.json());
+
+    app.get("/", (_req, res) => {
+      res.status(200).json({
+        success: true,
+        message: "Welcome to KrishiHaat API",
+      });
+    });
+
+    app.get("/api/health", (_req, res) => {
+      res.status(200).json({
+        success: true,
+        message: "KrishiHaat server is healthy",
+        timestamp: new Date().toISOString(),
+      });
+    });
+
+    app.listen(env.PORT, () => {
+      console.log(`KrishiHaat server running on port ${env.PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  }
+};
+
+startServer();
