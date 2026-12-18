@@ -10,6 +10,7 @@ import { createAuth } from "./config/auth.js";
 import cropRoutes from "./modules/crop/crop.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
 import userRoutes from "./modules/user/user.route.js";
+import orderRoutes from "./modules/order/order.route.js";
 
 const app = express();
 
@@ -36,6 +37,8 @@ const startServer = async (): Promise<void> => {
     app.use("/api/batches", batchRoutes);
 
     app.use("/api/users", userRoutes);
+
+    app.use("/api/orders", orderRoutes);
 
     app.get("/", (_req, res) => {
       res.status(200).json({
