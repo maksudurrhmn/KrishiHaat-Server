@@ -14,6 +14,7 @@ import userRoutes from "./modules/user/user.route.js";
 import orderRoutes from "./modules/order/order.route.js";
 import paymentRoutes from "./modules/payment/payment.route.js";
 import aiRoutes from "./modules/ai/ai.route.js";
+import analyticsRoutes from "./modules/analytics/analytics.route.js";
 
 const app = express();
 
@@ -52,6 +53,8 @@ const startServer = async (): Promise<void> => {
     app.use("/api/payments", paymentRoutes);
 
     app.use("/api/ai", aiRoutes);
+
+    app.use("/api/analytics", analyticsRoutes);
 
     app.get("/", (_req, res) => {
       res.status(200).json({
