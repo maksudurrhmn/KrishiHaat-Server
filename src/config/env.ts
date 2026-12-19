@@ -13,6 +13,18 @@ const envSchema = z.object({
 
   BETTER_AUTH_SECRET: z.string().min(32),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:5000"),
+
+  STRIPE_SECRET_KEY: z
+    .string()
+    .startsWith("sk_test_", "Use a Stripe test secret key."),
+
+  STRIPE_WEBHOOK_SECRET: z
+    .string()
+    .startsWith("whsec_", "Invalid Stripe webhook secret.")
+    .optional()
+    .or(z.literal("")),
+
+  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required."),
 });
 
 const result = envSchema.safeParse(process.env);

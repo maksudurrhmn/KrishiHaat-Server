@@ -7,10 +7,13 @@ import { toNodeHandler } from "better-auth/node";
 import { env } from "./config/env.js";
 import { connectDatabase } from "./config/database.js";
 import { createAuth } from "./config/auth.js";
+import { stripeWebhookController } from "./modules/payment/payment.controller.js";
 import cropRoutes from "./modules/crop/crop.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
 import userRoutes from "./modules/user/user.route.js";
 import orderRoutes from "./modules/order/order.route.js";
+import paymentRoutes from "./modules/payment/payment.route.js";
+import aiRoutes from "./modules/ai/ai.route.js";
 
 const app = express();
 
@@ -30,6 +33,12 @@ const startServer = async (): Promise<void> => {
     // Better Auth must run before express.json().
     app.all("/api/auth/*splat", toNodeHandler(auth));
 
+    app.post(
+      "/api/payments/webhook",
+      express.raw({ type: "application/json" }),
+      stripeWebhookController,
+    );
+
     app.use(express.json());
 
     app.use("/api/crops", cropRoutes);
@@ -39,6 +48,10 @@ const startServer = async (): Promise<void> => {
     app.use("/api/users", userRoutes);
 
     app.use("/api/orders", orderRoutes);
+
+    app.use("/api/payments", paymentRoutes);
+
+    app.use("/api/ai", aiRoutes);
 
     app.get("/", (_req, res) => {
       res.status(200).json({
