@@ -1,5 +1,44 @@
 import mongoose from "mongoose";
 
+export const OPERATOR_APPLICATION_STATUSES = [
+  "pending",
+  "verified",
+  "rejected",
+] as const;
+
+export type OperatorApplicationStatus =
+  (typeof OPERATOR_APPLICATION_STATUSES)[number];
+
+// ponytail: legacy unverified operators predate applicationStatus and are
+// treated as pending; verified operators are excluded by isVerified: false.
+export const PENDING_OPERATOR_FILTER = {
+  role: "operator",
+  isVerified: false,
+  $or: [
+    { applicationStatus: { $exists: false } },
+    { applicationStatus: null },
+    { applicationStatus: "pending" },
+  ],
+};
+
+export const REJECTED_OPERATOR_FILTER = {
+  role: "operator",
+  applicationStatus: "rejected",
+};
+
+const OPERATOR_APPLICATION_PROJECTION = {
+  _id: 1,
+  name: 1,
+  email: 1,
+  phone: 1,
+  district: 1,
+  address: 1,
+  farmName: 1,
+  isVerified: 1,
+  applicationStatus: 1,
+  createdAt: 1,
+};
+
 const getUsersCollection = () => {
   const db = mongoose.connection.db;
 
@@ -24,25 +63,20 @@ export const getPendingOperators = async () => {
   const users = getUsersCollection();
 
   return users
-    .find(
-      {
-        role: "operator",
-        isVerified: false,
-      },
-      {
-        projection: {
-          _id: 1,
-          name: 1,
-          email: 1,
-          phone: 1,
-          district: 1,
-          address: 1,
-          farmName: 1,
-          isVerified: 1,
-          createdAt: 1,
-        },
-      },
-    )
+    .find(PENDING_OPERATOR_FILTER, {
+      projection: OPERATOR_APPLICATION_PROJECTION,
+    })
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+export const getRejectedOperators = async () => {
+  const users = getUsersCollection();
+
+  return users
+    .find(REJECTED_OPERATOR_FILTER, {
+      projection: OPERATOR_APPLICATION_PROJECTION,
+    })
     .sort({ createdAt: -1 })
     .toArray();
 };
@@ -50,6 +84,7 @@ export const getPendingOperators = async () => {
 export const updateOperatorVerification = async (
   userId: string,
   isVerified: boolean,
+  applicationStatus: OperatorApplicationStatus,
 ) => {
   if (!mongoose.isValidObjectId(userId)) {
     throw new Error("Invalid operator ID.");
@@ -65,6 +100,7 @@ export const updateOperatorVerification = async (
   const result = await users.updateOne(filter, {
     $set: {
       isVerified,
+      applicationStatus,
       updatedAt: new Date(),
     },
   });
@@ -82,6 +118,7 @@ export const updateOperatorVerification = async (
       district: 1,
       farmName: 1,
       isVerified: 1,
+      applicationStatus: 1,
     },
   });
 
@@ -89,9 +126,9 @@ export const updateOperatorVerification = async (
 };
 
 export const verifyOperator = async (userId: string) => {
-  return updateOperatorVerification(userId, true);
+  return updateOperatorVerification(userId, true, "verified");
 };
 
 export const rejectOperator = async (userId: string) => {
-  return updateOperatorVerification(userId, false);
+  return updateOperatorVerification(userId, false, "rejected");
 };

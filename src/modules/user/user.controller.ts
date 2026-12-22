@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import mongoose from "mongoose";
 import {
   getPendingOperators,
+  getRejectedOperators,
   verifyOperator,
   rejectOperator,
 } from "./user.service.js";
@@ -33,6 +34,23 @@ export const getPendingOperatorsController: RequestHandler = async (
     res.status(200).json({
       success: true,
       message: "Pending operators retrieved successfully.",
+      data: operators,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getRejectedOperatorsController: RequestHandler = async (
+  _req,
+  res,
+) => {
+  try {
+    const operators = await getRejectedOperators();
+
+    res.status(200).json({
+      success: true,
+      message: "Rejected operators retrieved successfully.",
       data: operators,
     });
   } catch (error) {
