@@ -40,11 +40,21 @@ router.get("/", getAllOpenBatchesController);
 // Operator: Create batch (verified operators only)
 router.post("/", verifyToken, verifyVerifiedOperator, createBatchController);
 
-// Operator: Update own batch
-router.patch("/:id", verifyToken, verifyOperator, updateBatchController);
+// Operator: Update own batch (verified operators only)
+router.patch(
+  "/:id",
+  verifyToken,
+  verifyVerifiedOperator,
+  updateBatchController,
+);
 
-// Operator: Delete own batch
-router.delete("/:id", verifyToken, verifyOperator, deleteBatchController);
+// Operator: Delete own batch (verified operators only)
+router.delete(
+  "/:id",
+  verifyToken,
+  verifyVerifiedOperator,
+  deleteBatchController,
+);
 
 // Public: Get batch details
 router.get("/:id", getBatchByIdController);

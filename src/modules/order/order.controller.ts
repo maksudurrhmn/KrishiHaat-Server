@@ -1,10 +1,15 @@
 import type { RequestHandler } from "express";
-import { createOrderSchema, orderIdSchema } from "./order.validation.js";
+import {
+  createOrderSchema,
+  orderIdSchema,
+  updateOrderStatusSchema,
+} from "./order.validation.js";
 import {
   createOrder,
   getBuyerOrders,
   getOperatorOrders,
   getOrderById,
+  updateOperatorOrderStatus,
 } from "./order.service.js";
 
 const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
@@ -17,6 +22,7 @@ const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
       : message === "Invalid order ID." || message === "Invalid batch ID."
         ? 400
         : message.includes("unavailable") ||
+            message.includes("transition") ||
             message.includes("expired") ||
             message.includes("Minimum order") ||
             message.includes("Only") ||
@@ -86,6 +92,41 @@ export const getOperatorOrdersController: RequestHandler = async (req, res) => {
       success: true,
       message: "Operator orders retrieved successfully.",
       data: orders,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const updateOperatorOrderStatusController: RequestHandler = async (
+  req,
+  res,
+) => {
+  const idValidation = orderIdSchema.safeParse(req.params.id);
+  const bodyValidation = updateOrderStatusSchema.safeParse(req.body);
+
+  if (!idValidation.success || !bodyValidation.success) {
+    res.status(400).json({
+      success: false,
+      message: "Validation failed.",
+      errors: bodyValidation.success
+        ? undefined
+        : bodyValidation.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  try {
+    const order = await updateOperatorOrderStatus(
+      idValidation.data,
+      req.authUser!.id,
+      bodyValidation.data,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Order status updated successfully.",
+      data: order,
     });
   } catch (error) {
     handleError(res, error);
