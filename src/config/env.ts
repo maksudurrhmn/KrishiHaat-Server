@@ -1,31 +1,41 @@
 import { z } from "zod";
 
-const envSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "production", "test"])
-    .default("development"),
+const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "production", "test"])
+      .default("development"),
 
-  PORT: z.coerce.number().default(5000),
+    PORT: z.coerce.number().default(5000),
 
-  CLIENT_URL: z.string().url().default("http://localhost:3000"),
+    CLIENT_URL: z.string().url().default("http://localhost:3000"),
 
-  MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
+    MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
 
-  BETTER_AUTH_SECRET: z.string().min(32),
-  BETTER_AUTH_URL: z.string().url().default("http://localhost:5000"),
+    BETTER_AUTH_SECRET: z.string().min(32),
+    BETTER_AUTH_URL: z.string().url().default("http://localhost:5000"),
 
-  STRIPE_SECRET_KEY: z
-    .string()
-    .startsWith("sk_test_", "Use a Stripe test secret key."),
+    STRIPE_SECRET_KEY: z
+      .string()
+      .startsWith("sk_test_", "Use a Stripe test secret key."),
 
-  STRIPE_WEBHOOK_SECRET: z
-    .string()
-    .startsWith("whsec_", "Invalid Stripe webhook secret.")
-    .optional()
-    .or(z.literal("")),
+    STRIPE_WEBHOOK_SECRET: z
+      .string()
+      .startsWith("whsec_", "Invalid Stripe webhook secret.")
+      .optional()
+      .or(z.literal("")),
 
-  GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required."),
-});
+    GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required."),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === "production" && !data.STRIPE_WEBHOOK_SECRET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STRIPE_WEBHOOK_SECRET"],
+        message: "STRIPE_WEBHOOK_SECRET is required in production.",
+      });
+    }
+  });
 
 const result = envSchema.safeParse(process.env);
 
