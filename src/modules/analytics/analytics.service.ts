@@ -3,6 +3,7 @@ import BatchModel from "../../models/batch.model.js";
 import CropModel from "../../models/crop.model.js";
 import OrderModel from "../../models/order.model.js";
 import PaymentModel from "../../models/payment.model.js";
+import { PENDING_OPERATOR_FILTER } from "../user/user.service.js";
 
 export const getAdminAnalytics = async () => {
   const db = mongoose.connection.db;
@@ -41,7 +42,7 @@ export const getAdminAnalytics = async () => {
     users.countDocuments({ role: "user" }),
     users.countDocuments({ role: "operator" }),
     users.countDocuments({ role: "operator", isVerified: true }),
-    users.countDocuments({ role: "operator", isVerified: false }),
+    users.countDocuments(PENDING_OPERATOR_FILTER),
     users.countDocuments({ role: "admin" }),
 
     CropModel.countDocuments({}),

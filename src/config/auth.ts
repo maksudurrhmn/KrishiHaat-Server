@@ -62,6 +62,12 @@ export const createAuth = () => {
           defaultValue: false,
           input: false,
         },
+
+        applicationStatus: {
+          type: "string",
+          required: false,
+          input: false,
+        },
       },
     },
 
@@ -101,11 +107,15 @@ export const createAuth = () => {
           }
         }
 
-        // Prevent users from changing their own role or verification.
+        // Prevent users from changing their own role or application state.
         if (ctx.path === "/update-user") {
           const body = ctx.body as Record<string, unknown>;
 
-          if ("role" in body || "isVerified" in body) {
+          if (
+            "role" in body ||
+            "isVerified" in body ||
+            "applicationStatus" in body
+          ) {
             throw new APIError("FORBIDDEN", {
               message: "You cannot modify your account permissions.",
             });
@@ -121,6 +131,9 @@ export const createAuth = () => {
             data: {
               ...user,
               isVerified: false,
+              ...(user.role === "operator" && {
+                applicationStatus: "pending",
+              }),
             },
           }),
         },
