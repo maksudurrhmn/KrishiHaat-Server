@@ -1,8 +1,51 @@
 import type { Request, Response } from "express";
-import { createCheckoutSession } from "./payment.service.js";
+import {
+  confirmStripePayment,
+  createCheckoutSession,
+  verifyCheckoutSession,
+} from "./payment.service.js";
 import { stripe } from "../../config/stripe.js";
 import { env } from "../../config/env.js";
-import { confirmStripePayment } from "./payment.service.js";
+
+export const verifyCheckoutSessionController = async (
+  req: Request,
+  res: Response,
+) => {
+  const sessionId =
+    typeof req.query.session_id === "string" ? req.query.session_id : "";
+
+  if (!sessionId || sessionId.length > 255 || !sessionId.startsWith("cs_")) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid checkout session ID is required.",
+    });
+  }
+
+  try {
+    const result = await verifyCheckoutSession(sessionId, req.authUser!.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment session verified.",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Unable to verify payment.";
+
+    const status =
+      message === "Payment session not found."
+        ? 404
+        : message === "Invalid checkout session."
+          ? 400
+          : 500;
+
+    return res.status(status).json({
+      success: false,
+      message,
+    });
+  }
+};
 
 export const createCheckoutSessionController = async (
   req: Request,

@@ -58,8 +58,8 @@ export const createCheckoutSession = async (
       },
     },
 
-    success_url: `${env.CLIENT_URL}/dashboard/orders/payment-success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.CLIENT_URL}/dashboard/orders/payment-cancelled`,
+    success_url: `${env.CLIENT_URL}/dashboard/user/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${env.CLIENT_URL}/dashboard/user/payment-failed`,
   });
 
   if (!session.url) {
@@ -88,6 +88,81 @@ export const createCheckoutSession = async (
   return {
     checkoutUrl: session.url,
     sessionId: session.id,
+  };
+};
+
+interface CheckoutSessionVerification {
+  sessionId: string;
+  sessionStatus: string | null;
+  stripePaymentStatus: string;
+  state: "paid" | "refund_pending" | "processing" | "unpaid";
+  order: InstanceType<typeof OrderModel>;
+}
+
+export const verifyCheckoutSession = async (
+  sessionId: string,
+  buyerId: string,
+): Promise<CheckoutSessionVerification> => {
+  let session;
+
+  try {
+    session = await stripe.checkout.sessions.retrieve(sessionId);
+  } catch {
+    throw new Error("Payment session not found.");
+  }
+
+  const orderId = session.metadata?.orderId;
+  const tranId = session.metadata?.tranId;
+
+  if (!orderId || !tranId || !mongoose.isValidObjectId(orderId)) {
+    throw new Error("Invalid checkout session.");
+  }
+
+  // Enforce buyer ownership before running or returning any payment details.
+  const ownedOrder = await OrderModel.findOne({ _id: orderId, buyerId });
+
+  if (!ownedOrder) {
+    throw new Error("Payment session not found.");
+  }
+
+  if (session.payment_status === "paid" && session.amount_total !== null) {
+    const paymentIntentId =
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : (session.payment_intent?.id ?? null);
+
+    // Same idempotent confirmation path used by the Stripe webhook.
+    await confirmStripePayment(
+      session.id,
+      orderId,
+      tranId,
+      session.amount_total,
+      session.currency ?? "",
+      paymentIntentId,
+    );
+  }
+
+  const order = await OrderModel.findById(orderId);
+
+  if (!order) {
+    throw new Error("Order not found.");
+  }
+
+  const state =
+    order.paymentStatus === "paid"
+      ? "paid"
+      : order.paymentStatus === "refund_pending"
+        ? "refund_pending"
+        : session.status === "complete" && session.payment_status !== "paid"
+          ? "processing"
+          : "unpaid";
+
+  return {
+    sessionId: session.id,
+    sessionStatus: session.status,
+    stripePaymentStatus: session.payment_status,
+    state,
+    order,
   };
 };
 
