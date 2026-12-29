@@ -65,10 +65,10 @@ export const getAdminAnalytics = async () => {
     ]),
 
     PaymentModel.countDocuments({}),
-    PaymentModel.aggregate([
+    OrderModel.aggregate([
       {
         $group: {
-          _id: "$status",
+          _id: "$paymentStatus",
           count: { $sum: 1 },
         },
       },
@@ -135,6 +135,8 @@ export const getAdminAnalytics = async () => {
   const formatBreakdown = (items: { _id: string; count: number }[]) =>
     Object.fromEntries(items.map((item) => [item._id, item.count]));
 
+  const rawPaymentStatusBreakdown = formatBreakdown(paymentStatusBreakdown);
+
   return {
     overview: {
       totalUsers,
@@ -155,7 +157,11 @@ export const getAdminAnalytics = async () => {
       totalRevenue: revenueResult[0]?.totalRevenue ?? 0,
     },
     orderStatusBreakdown: formatBreakdown(orderStatusBreakdown),
-    paymentStatusBreakdown: formatBreakdown(paymentStatusBreakdown),
+    paymentStatusBreakdown: {
+      paid: rawPaymentStatusBreakdown.paid ?? 0,
+      unpaid: rawPaymentStatusBreakdown.unpaid ?? 0,
+      refund_pending: rawPaymentStatusBreakdown.refund_pending ?? 0,
+    },
     monthlyRevenue,
     recentOrders,
   };
