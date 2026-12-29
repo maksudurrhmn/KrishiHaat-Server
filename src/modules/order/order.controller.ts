@@ -5,8 +5,13 @@ import {
   updateOrderStatusSchema,
 } from "./order.validation.js";
 import {
+  cancelOrder,
   createOrder,
+  getAdminOrderSummary,
+  getAllOrdersAdmin,
+  getBuyerOrderSummary,
   getBuyerOrders,
+  getOperatorOrderSummary,
   getOperatorOrders,
   getOrderById,
   updateOperatorOrderStatus,
@@ -26,7 +31,10 @@ const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
             message.includes("expired") ||
             message.includes("Minimum order") ||
             message.includes("Only") ||
-            message.includes("Please complete")
+            message.includes("Please complete") ||
+            message.includes("already cancelled") ||
+            message.includes("cannot be cancelled") ||
+            message.includes("cancel order endpoint")
           ? 409
           : 500;
 
@@ -168,6 +176,116 @@ export const getOrderByIdController: RequestHandler = async (req, res) => {
       success: true,
       message: "Order retrieved successfully.",
       data: order,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const cancelOrderController: RequestHandler = async (req, res) => {
+  const validation = orderIdSchema.safeParse(req.params.id);
+
+  if (!validation.success) {
+    res.status(400).json({
+      success: false,
+      message: "Invalid order ID.",
+    });
+    return;
+  }
+
+  const actor = req.authUser!;
+
+  if (actor.role === "operator" && !actor.isVerified) {
+    res.status(403).json({
+      success: false,
+      message: "Your operator account is not verified yet.",
+    });
+    return;
+  }
+
+  if (actor.role !== "user" && actor.role !== "operator") {
+    res.status(403).json({
+      success: false,
+      message: "Only buyers and operators can cancel orders.",
+    });
+    return;
+  }
+
+  try {
+    const order = await cancelOrder(validation.data, {
+      id: actor.id,
+      role: actor.role,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Order cancelled successfully.",
+      data: order,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getBuyerOrderSummaryController: RequestHandler = async (
+  req,
+  res,
+) => {
+  try {
+    const summary = await getBuyerOrderSummary(req.authUser!.id);
+
+    res.status(200).json({
+      success: true,
+      message: "Buyer order summary retrieved successfully.",
+      data: summary,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getOperatorOrderSummaryController: RequestHandler = async (
+  req,
+  res,
+) => {
+  try {
+    const summary = await getOperatorOrderSummary(req.authUser!.id);
+
+    res.status(200).json({
+      success: true,
+      message: "Operator order summary retrieved successfully.",
+      data: summary,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getAllOrdersAdminController: RequestHandler = async (_req, res) => {
+  try {
+    const orders = await getAllOrdersAdmin();
+
+    res.status(200).json({
+      success: true,
+      message: "All orders retrieved successfully.",
+      data: orders,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getAdminOrderSummaryController: RequestHandler = async (
+  _req,
+  res,
+) => {
+  try {
+    const summary = await getAdminOrderSummary();
+
+    res.status(200).json({
+      success: true,
+      message: "Admin order summary retrieved successfully.",
+      data: summary,
     });
   } catch (error) {
     handleError(res, error);

@@ -74,23 +74,29 @@ export const getAdminAnalytics = async () => {
       },
     ]),
 
-    PaymentModel.aggregate([
-      { $match: { status: "paid" } },
+    // Revenue counts successfully paid orders only (refund_pending excluded).
+    OrderModel.aggregate([
+      { $match: { paymentStatus: "paid" } },
       {
         $group: {
           _id: null,
-          totalRevenue: { $sum: "$amount" },
+          totalRevenue: { $sum: "$totalAmount" },
         },
       },
     ]),
 
     PaymentModel.aggregate([
+      { $match: { status: "paid", paidAt: { $gte: sixMonthsAgo, $lte: now } } },
       {
-        $match: {
-          status: "paid",
-          paidAt: { $gte: sixMonthsAgo, $lte: now },
+        $lookup: {
+          from: "orders",
+          localField: "orderId",
+          foreignField: "_id",
+          as: "order",
         },
       },
+      { $unwind: "$order" },
+      { $match: { "order.paymentStatus": "paid" } },
       {
         $group: {
           _id: {

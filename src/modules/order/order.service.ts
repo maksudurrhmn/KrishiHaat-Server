@@ -100,10 +100,9 @@ export const updateOperatorOrderStatus = async (
     throw new Error("Invalid order ID.");
   }
 
-  // ponytail: cancellation is blocked until safe Stripe refund tracking
-  // (refund ID/status, refund webhooks, refunded order state) exists.
+  // Cancellation has a dedicated endpoint so stock/refund rules stay in one place.
   if (data.status === "cancelled") {
-    throw new Error("Operator order cancellation is currently unavailable.");
+    throw new Error("Use the cancel order endpoint to cancel an order.");
   }
 
   const ownedOrder = await OrderModel.findOne({
@@ -138,6 +137,89 @@ export const updateOperatorOrderStatus = async (
   return order;
 };
 
+interface CancelActor {
+  id: string;
+  role: "user" | "operator";
+}
+
+export const cancelOrder = async (orderId: string, actor: CancelActor) => {
+  if (!mongoose.isValidObjectId(orderId)) {
+    throw new Error("Invalid order ID.");
+  }
+
+  const ownership =
+    actor.role === "operator"
+      ? { _id: orderId, operatorId: actor.id }
+      : { _id: orderId, buyerId: actor.id };
+
+  const session = await mongoose.startSession();
+
+  try {
+    let cancelledOrder = null as Awaited<ReturnType<typeof OrderModel.findById>>;
+
+    await session.withTransaction(async () => {
+      const order = await OrderModel.findOne(ownership).session(session);
+
+      if (!order) {
+        throw new Error("Order not found.");
+      }
+
+      if (order.status === "cancelled") {
+        throw new Error("Order is already cancelled.");
+      }
+
+      if (order.status === "delivered") {
+        throw new Error("Delivered orders cannot be cancelled.");
+      }
+
+      const buyerAllowed = order.status === "pending" || order.status === "confirmed";
+      const operatorAllowed =
+        order.status === "pending" ||
+        order.status === "confirmed" ||
+        order.status === "dispatched";
+
+      const allowed = actor.role === "operator" ? operatorAllowed : buyerAllowed;
+      if (!allowed) {
+        throw new Error("This order cannot be cancelled at its current stage.");
+      }
+
+      const paid = order.paymentStatus === "paid";
+      const nextPaymentStatus = paid ? "refund_pending" : "unpaid";
+      // Stock is deducted only at payment confirmation (confirmed/dispatched paid orders).
+      const shouldRestoreStock =
+        paid && (order.status === "confirmed" || order.status === "dispatched");
+
+      // Conditional guard: only one concurrent request can transition this order.
+      cancelledOrder = await OrderModel.findOneAndUpdate(
+        {
+          _id: order._id,
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+        },
+        { $set: { status: "cancelled", paymentStatus: nextPaymentStatus } },
+        { new: true, runValidators: true, session },
+      );
+
+      if (!cancelledOrder) {
+        throw new Error("Order could not be cancelled. Please try again.");
+      }
+
+      // Restore once: guarded by the status transition above, so concurrent cancels cannot double-restore.
+      if (shouldRestoreStock) {
+        await BatchModel.updateOne(
+          { _id: order.batchId },
+          { $inc: { availableKg: order.quantityKg } },
+          { session },
+        );
+      }
+    });
+
+    return cancelledOrder;
+  } finally {
+    await session.endSession();
+  }
+};
+
 export const getOrderById = async (orderId: string) => {
   if (!mongoose.isValidObjectId(orderId)) {
     throw new Error("Invalid order ID.");
@@ -150,4 +232,85 @@ export const getOrderById = async (orderId: string) => {
   }
 
   return order;
+};
+
+export const getBuyerOrderSummary = async (buyerId: string) => {
+  const [summary] = await OrderModel.aggregate([
+    { $match: { buyerId, paymentStatus: "paid" } },
+    {
+      $group: {
+        _id: null,
+        totalSpent: { $sum: "$totalAmount" },
+        paidOrders: { $sum: 1 },
+      },
+    },
+  ]);
+
+  return {
+    totalSpent: summary?.totalSpent ?? 0,
+    paidOrders: summary?.paidOrders ?? 0,
+  };
+};
+
+export const getOperatorOrderSummary = async (operatorId: string) => {
+  const [summary] = await OrderModel.aggregate([
+    { $match: { operatorId, paymentStatus: "paid" } },
+    {
+      $group: {
+        _id: null,
+        totalRevenue: { $sum: "$totalAmount" },
+        paidOrders: { $sum: 1 },
+      },
+    },
+  ]);
+
+  return {
+    totalRevenue: summary?.totalRevenue ?? 0,
+    paidOrders: summary?.paidOrders ?? 0,
+  };
+};
+
+export const getAllOrdersAdmin = async () => {
+  return OrderModel.find(
+    {},
+    {
+      tranId: 1,
+      cropName: 1,
+      batchTitle: 1,
+      batchId: 1,
+      buyerId: 1,
+      buyerName: 1,
+      buyerEmail: 1,
+      buyerPhone: 1,
+      operatorId: 1,
+      operatorName: 1,
+      operatorEmail: 1,
+      quantityKg: 1,
+      pricePerKg: 1,
+      deliveryCharge: 1,
+      totalAmount: 1,
+      status: 1,
+      paymentStatus: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ).sort({ createdAt: -1 });
+};
+
+export const getAdminOrderSummary = async () => {
+  const [summary] = await OrderModel.aggregate([
+    { $match: { paymentStatus: "paid" } },
+    {
+      $group: {
+        _id: null,
+        totalRevenue: { $sum: "$totalAmount" },
+        paidOrders: { $sum: 1 },
+      },
+    },
+  ]);
+
+  return {
+    totalRevenue: summary?.totalRevenue ?? 0,
+    paidOrders: summary?.paidOrders ?? 0,
+  };
 };
