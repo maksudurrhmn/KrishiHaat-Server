@@ -39,6 +39,21 @@ const OPERATOR_APPLICATION_PROJECTION = {
   createdAt: 1,
 };
 
+const USER_PROJECTION = {
+  _id: 1,
+  name: 1,
+  email: 1,
+  role: 1,
+  phone: 1,
+  district: 1,
+  address: 1,
+  farmName: 1,
+  isVerified: 1,
+  applicationStatus: 1,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
 const getUsersCollection = () => {
   const db = mongoose.connection.db;
 
@@ -131,4 +146,12 @@ export const verifyOperator = async (userId: string) => {
 
 export const rejectOperator = async (userId: string) => {
   return updateOperatorVerification(userId, false, "rejected");
+};
+
+export const getAllUsers = async () => {
+  const users = getUsersCollection();
+  return users
+    .find({}, { projection: USER_PROJECTION })
+    .sort({ createdAt: -1 })
+    .toArray();
 };

@@ -1,10 +1,11 @@
 import type { RequestHandler } from "express";
 import mongoose from "mongoose";
 import {
+  getAllUsers,
   getPendingOperators,
   getRejectedOperators,
-  verifyOperator,
   rejectOperator,
+  verifyOperator,
 } from "./user.service.js";
 
 const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
@@ -100,6 +101,20 @@ export const rejectOperatorController: RequestHandler = async (req, res) => {
       success: true,
       message: "Operator application rejected.",
       data: operator,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const getAllUsersController: RequestHandler = async (_req, res) => {
+  try {
+    const users = await getAllUsers();
+
+    res.status(200).json({
+      success: true,
+      message: "Users retrieved successfully.",
+      data: users,
     });
   } catch (error) {
     handleError(res, error);

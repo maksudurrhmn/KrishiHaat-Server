@@ -71,6 +71,10 @@ export const updateBatchSchema = z
     "At least one field must be provided for an update.",
   );
 
+export const updateBatchStatusSchema = z.object({
+  status: z.enum(["open", "closed"]),
+});
+
 export const batchIdSchema = z
   .string()
   .regex(/^[a-f\d]{24}$/i, "Invalid batch ID.");

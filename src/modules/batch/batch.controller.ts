@@ -1,17 +1,19 @@
 import type { RequestHandler } from "express";
 import {
+  batchIdSchema,
   createBatchSchema,
   updateBatchSchema,
-  batchIdSchema,
+  updateBatchStatusSchema,
 } from "./batch.validation.js";
 import {
   createBatch,
-  getAllOpenBatches,
-  getAllBatchesAdmin,
-  getOperatorBatches,
-  getBatchById,
-  updateBatch,
   deleteBatch,
+  getAllBatchesAdmin,
+  getAllOpenBatches,
+  getBatchById,
+  getOperatorBatches,
+  updateBatch,
+  updateBatchStatus,
 } from "./batch.service.js";
 
 const handleError = (res: Parameters<RequestHandler>[1], error: unknown) => {
@@ -88,11 +90,20 @@ export const getAllOpenBatchesController: RequestHandler = async (
 };
 
 export const getAllBatchesAdminController: RequestHandler = async (
-  _req,
+  req,
   res,
 ) => {
   try {
-    const batches = await getAllBatchesAdmin();
+    const status = req.query.status;
+    if (status !== undefined && status !== "open" && status !== "closed") {
+      res.status(400).json({
+        success: false,
+        message: "Status filter must be 'open' or 'closed'.",
+      });
+      return;
+    }
+
+    const batches = await getAllBatchesAdmin(status);
 
     res.status(200).json({
       success: true,
@@ -170,6 +181,38 @@ export const updateBatchController: RequestHandler = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Harvest batch updated successfully.",
+      data: batch,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
+export const updateBatchStatusController: RequestHandler = async (req, res) => {
+  const idValidation = batchIdSchema.safeParse(req.params.id);
+  const bodyValidation = updateBatchStatusSchema.safeParse(req.body);
+
+  if (!idValidation.success || !bodyValidation.success) {
+    res.status(400).json({
+      success: false,
+      message: "Validation failed.",
+      errors: bodyValidation.success
+        ? undefined
+        : bodyValidation.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  try {
+    const batch = await updateBatchStatus(
+      idValidation.data,
+      req.authUser!.id,
+      bodyValidation.data.status,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Batch status updated successfully.",
       data: batch,
     });
   } catch (error) {

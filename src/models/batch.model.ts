@@ -2,6 +2,7 @@ import { InferSchemaType, model, Schema } from "mongoose";
 
 export const BATCH_STATUSES = [
   "open",
+  "closed",
   "dispatched",
   "delivered",
   "cancelled",

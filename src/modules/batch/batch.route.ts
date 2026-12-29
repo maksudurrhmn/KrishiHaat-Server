@@ -8,12 +8,13 @@ import {
 
 import {
   createBatchController,
-  getAllOpenBatchesController,
-  getAllBatchesAdminController,
-  getOperatorBatchesController,
-  getBatchByIdController,
-  updateBatchController,
   deleteBatchController,
+  getAllBatchesAdminController,
+  getAllOpenBatchesController,
+  getBatchByIdController,
+  getOperatorBatchesController,
+  updateBatchController,
+  updateBatchStatusController,
 } from "./batch.controller.js";
 
 const router = Router();
@@ -39,6 +40,14 @@ router.get("/", getAllOpenBatchesController);
 
 // Operator: Create batch (verified operators only)
 router.post("/", verifyToken, verifyVerifiedOperator, createBatchController);
+
+// Operator: Activate/deactivate own batch (verified operators only)
+router.patch(
+  "/:id/status",
+  verifyToken,
+  verifyVerifiedOperator,
+  updateBatchStatusController,
+);
 
 // Operator: Update own batch (verified operators only)
 router.patch(

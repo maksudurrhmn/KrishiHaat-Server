@@ -50,8 +50,9 @@ export const getAllOpenBatches = async () => {
   }).sort({ createdAt: -1 });
 };
 
-export const getAllBatchesAdmin = async () => {
-  return BatchModel.find().sort({ createdAt: -1 });
+export const getAllBatchesAdmin = async (status?: "open" | "closed") => {
+  const filter = status ? { status } : {};
+  return BatchModel.find(filter).sort({ createdAt: -1 });
 };
 
 export const getOperatorBatches = async (operatorId: string) => {
@@ -70,6 +71,33 @@ export const getBatchById = async (batchId: string) => {
   }
 
   return batch;
+};
+
+export const updateBatchStatus = async (
+  batchId: string,
+  operatorId: string,
+  status: "open" | "closed",
+) => {
+  if (!mongoose.isValidObjectId(batchId)) {
+    throw new Error("Invalid batch ID.");
+  }
+
+  const batch = await BatchModel.findOne({ _id: batchId, operatorId });
+
+  if (!batch) {
+    throw new Error("Batch not found.");
+  }
+
+  if (batch.status !== "open" && batch.status !== "closed") {
+    throw new Error("Only open or closed batches can change availability.");
+  }
+
+  if (batch.status === status) {
+    return batch;
+  }
+
+  batch.status = status;
+  return batch.save();
 };
 
 export const updateBatch = async (

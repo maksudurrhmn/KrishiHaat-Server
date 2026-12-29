@@ -188,6 +188,10 @@ export const cancelOrder = async (orderId: string, actor: CancelActor) => {
       // Stock is deducted only at payment confirmation (confirmed/dispatched paid orders).
       const shouldRestoreStock =
         paid && (order.status === "confirmed" || order.status === "dispatched");
+      const nextStatus =
+        actor.role === "operator" && order.status === "dispatched"
+          ? "failed"
+          : "cancelled";
 
       // Conditional guard: only one concurrent request can transition this order.
       cancelledOrder = await OrderModel.findOneAndUpdate(
@@ -196,7 +200,7 @@ export const cancelOrder = async (orderId: string, actor: CancelActor) => {
           status: order.status,
           paymentStatus: order.paymentStatus,
         },
-        { $set: { status: "cancelled", paymentStatus: nextPaymentStatus } },
+        { $set: { status: nextStatus, paymentStatus: nextPaymentStatus } },
         { new: true, runValidators: true, session },
       );
 
