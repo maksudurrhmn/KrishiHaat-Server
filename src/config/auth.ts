@@ -21,6 +21,14 @@ export const createAuth = () => {
 
     trustedOrigins: [env.CLIENT_URL],
 
+    advanced: {
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+        httpOnly: true,
+      },
+    },
+
     emailAndPassword: {
       enabled: true,
     },
