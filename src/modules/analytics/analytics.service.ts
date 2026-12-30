@@ -37,6 +37,7 @@ export const getAdminAnalytics = async () => {
     revenueResult,
     monthlyRevenue,
     recentOrders,
+    topFarmerGroups,
   ] = await Promise.all([
     users.countDocuments({}),
     users.countDocuments({ role: "user" }),
@@ -130,6 +131,69 @@ export const getAdminAnalytics = async () => {
       .sort({ createdAt: -1 })
       .limit(8)
       .lean(),
+
+    OrderModel.aggregate([
+      // Paid orders only: excludes unpaid, cancelled, refunded, refund_pending.
+      { $match: { paymentStatus: "paid" } },
+      {
+        $group: {
+          _id: "$operatorId",
+          totalRevenue: { $sum: "$totalAmount" },
+          paidOrders: { $sum: 1 },
+          operatorName: { $first: "$operatorName" },
+        },
+      },
+      { $sort: { totalRevenue: -1, paidOrders: -1 } },
+      { $limit: 5 },
+      {
+        $lookup: {
+          from: "users",
+          let: { operatorId: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$role", "operator"] },
+                    {
+                      $or: [
+                        { $eq: [{ $toString: "$_id" }, "$$operatorId"] },
+                        { $eq: ["$_id", "$$operatorId"] },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            { $project: { farmName: 1, name: 1 } },
+            { $limit: 1 },
+          ],
+          as: "operator",
+        },
+      },
+      {
+        $addFields: {
+          operator: { $first: "$operator" },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          operatorId: "$_id",
+          groupName: {
+            $ifNull: [
+              "$operator.farmName",
+              { $ifNull: ["$operator.name", "$operatorName"] },
+            ],
+          },
+          operatorName: {
+            $ifNull: ["$operator.name", "$operatorName"],
+          },
+          totalRevenue: 1,
+          paidOrders: 1,
+        },
+      },
+    ]),
   ]);
 
   const formatBreakdown = (items: { _id: string; count: number }[]) =>
@@ -163,6 +227,7 @@ export const getAdminAnalytics = async () => {
       refund_pending: rawPaymentStatusBreakdown.refund_pending ?? 0,
     },
     monthlyRevenue,
+    topFarmerGroups,
     recentOrders,
   };
 };
