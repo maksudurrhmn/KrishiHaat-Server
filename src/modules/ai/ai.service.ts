@@ -54,10 +54,8 @@ const getCode = (error: unknown) => {
   return typeof code === "string" ? code.toUpperCase() : "";
 };
 
-const isAbort = (error: unknown, signal?: AbortSignal) =>
-  signal?.aborted ||
-  (error as Error)?.name === "AbortError" ||
-  getCode(error) === "ABORT_ERR";
+const isAbortError = (error: unknown) =>
+  (error as Error)?.name === "AbortError" || getCode(error) === "ABORT_ERR";
 
 const isTimeout = (error: unknown) => {
   const name = (error as Error)?.name;
@@ -83,7 +81,8 @@ const isConnectionFailure = (error: unknown) => {
 };
 
 const shouldFallback = (error: unknown, signal?: AbortSignal) => {
-  if (isAbort(error, signal)) return false;
+  if (signal?.aborted) return false; // genuine client cancellation only
+  if (isAbortError(error)) return true; // provider timeout/abort before first content
   const status = getStatus(error);
   if (status === 429) return true; // quota/rate limit
   if (typeof status === "number" && status >= 500) return true; // 503 + temporary 5xx
