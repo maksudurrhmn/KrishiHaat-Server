@@ -1,4 +1,5 @@
 import { gemini, GEMINI_MODEL } from "../../config/gemini.js";
+import { groq, GROQ_MODEL } from "../../config/groq.js";
 import type { AIQuestionInput } from "./ai.validation.js";
 
 const SYSTEM_INSTRUCTION = `
@@ -25,6 +26,8 @@ Guidelines:
 - Be concise by default: give a clear, helpful answer in about 150-200 words unless the user asks for more detail.
 `;
 
+const GEMINI_TIMEOUT_MS = 45000;
+
 const buildPrompt = (input: AIQuestionInput) => {
   const context = [
     input.district ? `District: ${input.district}` : "",
@@ -36,108 +39,172 @@ const buildPrompt = (input: AIQuestionInput) => {
   return `${context ? `${context}\n\n` : ""}Question: ${input.question}`;
 };
 
-const GEMINI_TIMEOUT_MS = 45000;
+type GeminiErrorLike = Error & { status?: number; code?: string; cause?: unknown };
 
-const isTemporaryGeminiError = (error: unknown) => {
-  const status = (error as { status?: number }).status ?? 0;
-  if (status === 503) return true;
-  if (status === 429) {
-    const message = String((error as Error)?.message ?? "");
-    // Daily free-tier quota cannot recover in seconds; retrying only wastes quota.
-    return !/per\s*day|PerDay/i.test(message);
-  }
-  return false;
+const getStatus = (error: unknown) => {
+  const e = error as GeminiErrorLike | undefined;
+  if (typeof e?.status === "number") return e.status;
+  const nested = (e?.cause as GeminiErrorLike | undefined)?.status;
+  return typeof nested === "number" ? nested : undefined;
 };
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const getCode = (error: unknown) => {
+  const e = error as GeminiErrorLike | undefined;
+  const code = e?.code ?? (e?.cause as GeminiErrorLike | undefined)?.code;
+  return typeof code === "string" ? code.toUpperCase() : "";
+};
 
-export const askGemini = async (
-  input: AIQuestionInput,
-  signal?: AbortSignal,
-) => {
-  const prompt = buildPrompt(input);
-  let response;
+const isAbort = (error: unknown, signal?: AbortSignal) =>
+  signal?.aborted ||
+  (error as Error)?.name === "AbortError" ||
+  getCode(error) === "ABORT_ERR";
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      response = await gemini.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          maxOutputTokens: 1024,
-          abortSignal: signal,
-          httpOptions: { timeout: GEMINI_TIMEOUT_MS },
-        },
-      });
+const isTimeout = (error: unknown) => {
+  const name = (error as Error)?.name;
+  const code = getCode(error);
+  const msg = String((error as Error)?.message ?? "").toLowerCase();
+  return (
+    name === "TimeoutError" ||
+    ["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(code) ||
+    msg.includes("timed out") ||
+    msg.includes("timeout")
+  );
+};
 
-      break;
-    } catch (error) {
-      // Retry only temporary rate-limit or availability errors.
-      if (signal?.aborted || !isTemporaryGeminiError(error) || attempt === 3) {
-        throw error;
-      }
+const isConnectionFailure = (error: unknown) => {
+  const code = getCode(error);
+  const msg = String((error as Error)?.message ?? "").toLowerCase();
+  return (
+    ["ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "FETCH_FAILED"].includes(code) ||
+    msg.includes("fetch failed") ||
+    msg.includes("network") ||
+    msg.includes("connection")
+  );
+};
 
-      console.log(`Gemini temporarily unavailable. Retry ${attempt}/2...`);
-      await wait(attempt * 1000);
-    }
-  }
+const shouldFallback = (error: unknown, signal?: AbortSignal) => {
+  if (isAbort(error, signal)) return false;
+  const status = getStatus(error);
+  if (status === 429) return true; // quota/rate limit
+  if (typeof status === "number" && status >= 500) return true; // 503 + temporary 5xx
+  return isTimeout(error) || isConnectionFailure(error);
+};
 
-  const answer = response?.text?.trim();
+// Gemini is tried once; eligible temporary failures fall back to Groq immediately.
 
-  if (!answer) {
-    throw new Error("Gemini returned an empty response.");
-  }
+const logProvider = (provider: "gemini" | "groq", mode: "json" | "stream") => {
+  console.log(`AI provider: ${provider} (${mode})`);
+};
 
+const logFallback = (from: "gemini", to: "groq", mode: "json" | "stream", error: unknown) => {
+  const status = getStatus(error);
+  const name = (error as Error)?.name ?? typeof error;
+  console.warn(
+    `AI fallback: ${from} -> ${to} (${mode}) status=${status ?? "n/a"} name=${name}`,
+  );
+};
+
+async function askGroq(input: AIQuestionInput, signal?: AbortSignal) {
+  const completion = await groq.chat.completions.create(
+    {
+      model: GROQ_MODEL,
+      messages: [
+        { role: "system", content: SYSTEM_INSTRUCTION.trim() },
+        { role: "user", content: buildPrompt(input) },
+      ],
+      max_tokens: 1024,
+    },
+    { signal, timeout: 45000 },
+  );
+
+  const answer = completion.choices[0]?.message?.content?.trim();
+  if (!answer) throw new Error("Groq returned an empty response.");
   return answer;
+}
+
+async function* askGroqStream(input: AIQuestionInput, signal?: AbortSignal): AsyncGenerator<string> {
+  const stream = await groq.chat.completions.create(
+    {
+      model: GROQ_MODEL,
+      messages: [
+        { role: "system", content: SYSTEM_INSTRUCTION.trim() },
+        { role: "user", content: buildPrompt(input) },
+      ],
+      max_tokens: 1024,
+      stream: true,
+    },
+    { signal, timeout: 45000 },
+  );
+
+  for await (const chunk of stream) {
+    if (signal?.aborted) return;
+    const text = chunk.choices[0]?.delta?.content;
+    if (text) yield text;
+  }
+}
+
+export const askAI = async (input: AIQuestionInput, signal?: AbortSignal) => {
+  const prompt = buildPrompt(input);
+
+  try {
+    logProvider("gemini", "json");
+    const response = await gemini.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        maxOutputTokens: 1024,
+        abortSignal: signal,
+        httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+      },
+    });
+    const answer = response?.text?.trim();
+    if (!answer) throw new Error("Gemini returned an empty response.");
+    return answer;
+  } catch (error) {
+    if (signal?.aborted || !shouldFallback(error, signal)) throw error;
+    logFallback("gemini", "groq", "json", error);
+    logProvider("groq", "json");
+    return askGroq(input, signal);
+  }
 };
 
-export async function* askGeminiStream(
+export async function* askAIStream(
   input: AIQuestionInput,
   signal?: AbortSignal,
 ): AsyncGenerator<string> {
   const prompt = buildPrompt(input);
+  let emitted = false;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    let emitted = false;
+  try {
+    logProvider("gemini", "stream");
+    const stream = await gemini.models.generateContentStream({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        maxOutputTokens: 1024,
+        abortSignal: signal,
+        httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+      },
+    });
 
-    try {
-      const stream = await gemini.models.generateContentStream({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          maxOutputTokens: 1024,
-          abortSignal: signal,
-          httpOptions: { timeout: GEMINI_TIMEOUT_MS },
-        },
-      });
-
-      for await (const chunk of stream) {
-        if (signal?.aborted) return;
-        const text = chunk.text;
-        if (!text) continue;
-        emitted = true;
-        yield text;
-      }
-
-      return;
-    } catch (error) {
-      // Retry temporary failures only before any text is emitted to avoid duplicates.
-      if (
-        !signal?.aborted &&
-        !emitted &&
-        isTemporaryGeminiError(error) &&
-        attempt < 3
-      ) {
-        console.log(
-          `Gemini temporarily unavailable before stream start. Retrying (${attempt}/2)...`,
-        );
-        await wait(attempt * 1000);
-        continue;
-      }
-
-      throw error;
+    for await (const chunk of stream) {
+      if (signal?.aborted) return;
+      const text = chunk.text;
+      if (!text) continue;
+      emitted = true;
+      yield text;
     }
+    return;
+  } catch (error) {
+    // Never restart on a different provider after partial output.
+    if (emitted || signal?.aborted || !shouldFallback(error, signal)) throw error;
+    logFallback("gemini", "groq", "stream", error);
+  }
+
+  logProvider("groq", "stream");
+  for await (const text of askGroqStream(input, signal)) {
+    yield text;
   }
 }

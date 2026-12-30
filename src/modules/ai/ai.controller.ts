@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { ZodError } from "zod";
 import { aiQuestionSchema } from "./ai.validation.js";
-import { askGemini, askGeminiStream } from "./ai.service.js";
+import { askAI, askAIStream } from "./ai.service.js";
 
 const AI_ERROR_MESSAGE = "Unable to generate an AI response. Please try again.";
 
@@ -16,6 +16,7 @@ const logAIError = (context: string, error: unknown) => {
   const rawMessage = error instanceof Error ? error.message : String(error);
   const safeMessage = rawMessage
     .replace(/AIza[A-Za-z0-9_-]{20,}/g, "[REDACTED_KEY]")
+    .replace(/gsk_[A-Za-z0-9_-]{10,}/g, "[REDACTED_KEY]")
     .slice(0, 300);
 
   console.error(
@@ -23,7 +24,7 @@ const logAIError = (context: string, error: unknown) => {
   );
 };
 
-// Translate upstream Gemini failures without leaking internal details or keys.
+// Translate upstream AI failures without leaking internal details or keys.
 const describeAIError = (error: unknown): { status: number; message: string } => {
   const upstreamStatus = getUpstreamStatus(error);
   const name = (error as { name?: string })?.name;
@@ -71,7 +72,7 @@ export const askAIController = async (req: Request, res: Response) => {
   try {
     const input = aiQuestionSchema.parse(req.body);
 
-    const answer = await askGemini(input, abortController.signal);
+    const answer = await askAI(input, abortController.signal);
 
     return res.status(200).json({
       success: true,
@@ -141,7 +142,7 @@ export const askAIStreamController = async (req: Request, res: Response) => {
   res.on("close", onClose);
 
   try {
-    for await (const chunk of askGeminiStream(input, abortController.signal)) {
+    for await (const chunk of askAIStream(input, abortController.signal)) {
       if (abortController.signal.aborted) break;
       emittedText = true;
       writeSSE(res, "text", { text: chunk });

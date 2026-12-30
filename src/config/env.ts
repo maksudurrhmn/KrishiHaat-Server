@@ -26,6 +26,9 @@ const envSchema = z
       .or(z.literal("")),
 
     GEMINI_API_KEY: z.string().min(1, "GEMINI_API_KEY is required."),
+
+    GROQ_API_KEY: z.string().min(1, "GROQ_API_KEY is required."),
+    GROQ_MODEL: z.string().trim().min(1).default("openai/gpt-oss-20b"),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production" && !data.STRIPE_WEBHOOK_SECRET) {
